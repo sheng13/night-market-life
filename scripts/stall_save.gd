@@ -1,13 +1,18 @@
 extends RefCounted
 
-const VERSION := 1
-const DEFAULT_PATH := "user://night_market.stage3"
+const VERSION := 2
+const DEFAULT_PATH := "user://night_market.stage4"
+const LEGACY_PATH := "user://night_market.stage3"
 const STATE_KEYS := [
 	"phase", "night", "cash", "elapsed", "spawn_clock", "arrivals", "next_customer_id",
 	"active_orders", "order_queue", "customers", "upgrade_choices", "owned_upgrades",
 	"owned_investments", "special_served", "event", "modifiers", "streak", "night_spent",
 	"night_revenue", "night_tips", "night_served", "night_missed", "rent_paid",
 	"night_investment", "night_special_rewards", "notice", "won",
+]
+const STAGE_FOUR_KEYS := [
+	"unlocked_products", "regular_streaks", "regular_visited", "mission", "night_sales",
+	"night_combos", "night_combo_rewards", "night_regular_tips", "night_mission_bonus",
 ]
 const ACHIEVEMENTS := {
 	"first_sale": "第一筆生意",
@@ -25,14 +30,17 @@ var load_failed := false
 
 func _init(save_path: String = DEFAULT_PATH) -> void:
 	path = save_path
-	if not FileAccess.file_exists(path):
+	var source := path
+	if path == DEFAULT_PATH and not FileAccess.file_exists(path):
+		source = LEGACY_PATH
+	if not FileAccess.file_exists(source):
 		return
-	var file := FileAccess.open(path, FileAccess.READ)
+	var file := FileAccess.open(source, FileAccess.READ)
 	if file == null or file.get_length() > 1000000:
 		load_failed = true
 		return
 	var data: Variant = file.get_var(false)
-	if not data is Dictionary or data.get("version") != VERSION or not data.get("profile") is Dictionary or not data.get("run") is Dictionary:
+	if not data is Dictionary or data.get("version") not in [1, VERSION] or not data.get("profile") is Dictionary or not data.get("run") is Dictionary:
 		load_failed = true
 		return
 	for key in profile:
@@ -40,7 +48,10 @@ func _init(save_path: String = DEFAULT_PATH) -> void:
 			profile[key] = data["profile"][key]
 	var candidate: Dictionary = data["run"]
 	if not candidate.is_empty():
-		for key in STATE_KEYS + ["rng_state", "inventory"]:
+		var required := STATE_KEYS + ["rng_state", "inventory"]
+		if data["version"] == VERSION:
+			required += STAGE_FOUR_KEYS
+		for key in required:
 			if not candidate.has(key):
 				load_failed = true
 				return
@@ -51,9 +62,14 @@ func _init(save_path: String = DEFAULT_PATH) -> void:
 
 
 func restore(game: RefCounted) -> void:
-	for key in STATE_KEYS:
-		game.set(key, saved_run[key])
+	for key in STATE_KEYS + STAGE_FOUR_KEYS:
+		if saved_run.has(key):
+			game.set(key, saved_run[key])
 	game.rng.state = int(saved_run["rng_state"])
+	if not saved_run.has("mission"):
+		game._pick_mission()
+		game.regular_visited = game.arrivals > int(game.config["regular_arrival_index"])
+	game.restore_unlocked_products(saved_run["inventory"])
 	for product in game.products:
 		var item: Dictionary = saved_run["inventory"].get(product["id"], {})
 		product["stock"] = int(item.get("stock", 0))
@@ -62,7 +78,7 @@ func restore(game: RefCounted) -> void:
 
 func observe(game: RefCounted) -> void:
 	if game.phase in ["summary", "upgrade", "victory", "defeat"]:
-		profile["best_income"] = maxi(int(profile["best_income"]), game.night_revenue + game.night_tips + game.night_special_rewards)
+		profile["best_income"] = maxi(int(profile["best_income"]), game.night_revenue + game.night_tips + game.night_special_rewards + game.night_combo_rewards + game.night_regular_tips + game.night_mission_bonus)
 	if game.night_served > 0:
 		_unlock("first_sale")
 	if game.night_tips > 0:
@@ -88,7 +104,7 @@ func write(game: RefCounted = null) -> bool:
 	if game != null:
 		observe(game)
 		run = {"rng_state": game.rng.state, "inventory": {}}
-		for key in STATE_KEYS:
+		for key in STATE_KEYS + STAGE_FOUR_KEYS:
 			run[key] = game.get(key)
 		for product in game.products:
 			run["inventory"][product["id"]] = {"stock": product["stock"], "price": product["price"]}

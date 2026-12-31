@@ -1,0 +1,6 @@
+{
+  "regulars": [
+    {"id":"kai","name":"阿凱","portrait":"student","budget_min":57,"budget_max":75,"patience_min":15,"patience_max":20,"preferred_products":["sausage","tea"],"visits_for_reward":2,"tip":55},
+    {"id":"mei","name":"梅姨","portrait":"picky","budget_min":63,"budget_max":90,"patience_min":13,"patience_max":19,"preferred_products":["tofu","shaved_ice"],"visits_for_reward":2,"tip":40,"unlock_product":"grass_jelly"}
+  ]
+}

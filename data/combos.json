@@ -1,0 +1,7 @@
+{
+  "combos": [
+    {"id":"cutlet_tea","name":"雞排配珍奶","items":["cutlet","tea"],"budget_min":105,"budget_max":155,"reward":16,"service_multiplier":0.82},
+    {"id":"snack_combo","name":"香腸配地瓜球","items":["sausage","sweet_potato"],"budget_min":72,"budget_max":116,"reward":12,"service_multiplier":0.82},
+    {"id":"tofu_ice","name":"臭豆腐配刨冰","items":["tofu","shaved_ice"],"budget_min":95,"budget_max":145,"reward":15,"service_multiplier":0.82}
+  ]
+}

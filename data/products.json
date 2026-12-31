@@ -5,6 +5,7 @@
     {"id": "cutlet", "name": "雞排", "cost": 34, "default_price": 68, "prepare_seconds": 4.0, "color": "#e8b65c"},
     {"id": "sweet_potato", "name": "地瓜球", "cost": 16, "default_price": 34, "prepare_seconds": 3.0, "color": "#dfb95d"},
     {"id": "tofu", "name": "臭豆腐", "cost": 27, "default_price": 55, "prepare_seconds": 4.5, "color": "#9dbb7e"},
-    {"id": "shaved_ice", "cold": true, "name": "刨冰", "cost": 23, "default_price": 47, "prepare_seconds": 3.5, "color": "#91d6e8"}
+    {"id": "shaved_ice", "cold": true, "name": "刨冰", "cost": 23, "default_price": 47, "prepare_seconds": 3.5, "color": "#91d6e8"},
+    {"id": "grass_jelly", "name": "仙草凍", "cold": true, "locked": true, "cost": 18, "default_price": 46, "prepare_seconds": 2.8, "color": "#b897bd"}
   ]
 }

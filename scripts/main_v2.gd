@@ -4,9 +4,7 @@ const StallSave = preload("res://scripts/stall_save.gd")
 const GameState = preload("res://scripts/game_state.gd")
 const StallFeedback = preload("res://scripts/stall_feedback.gd")
 const STALL_ART = preload("res://art/night_market.png")
-const PREP_PAPER = preload("res://art/prep-paper.png")
-const PAPER_INK := Color("#332b23")
-const PAPER_MUTED := Color("#594938")
+const PrepProductCard = preload("res://scripts/prep_product_card.gd")
 const APP_ICON = preload("res://art/night-market-icon-v2.svg")
 
 var game: RefCounted
@@ -15,9 +13,8 @@ var screen := "menu"
 var tutorial_return := "menu"
 var page: VBoxContainer
 var background: TextureRect
-var header: PanelContainer
-var game_title: Label
-var paper_prepared := false
+var page_margin: MarginContainer
+var prep_layout_visible := false
 var shell_panel: PanelContainer
 var shell_list: VBoxContainer
 var investment_buttons: Dictionary = {}
@@ -31,8 +28,11 @@ var redraw_clock := 0.0
 var status_label: Label
 var notice_label: Label
 var prep_panel: PanelContainer
-var prep_list: VBoxContainer
-var prep_rows: Array[HBoxContainer] = []
+var prep_list: GridContainer
+var prep_cards: Array[PrepProductCard] = []
+var prep_feedback_label: Label
+var prep_mission_label: Label
+var business_mission_label: Label
 var upgrades_drawn := false
 var event_label: Label
 var upgrades_owned_label: Label
@@ -130,22 +130,22 @@ func _build_interface() -> void:
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.modulate = Color("#918292")
 	add_child(background)
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_bottom", 18)
-	add_child(margin)
+	page_margin = MarginContainer.new()
+	page_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page_margin.add_theme_constant_override("margin_left", 24)
+	page_margin.add_theme_constant_override("margin_top", 18)
+	page_margin.add_theme_constant_override("margin_right", 24)
+	page_margin.add_theme_constant_override("margin_bottom", 18)
+	add_child(page_margin)
 	page = VBoxContainer.new()
 	page.add_theme_constant_override("separation", 10)
-	margin.add_child(page)
-	header = _panel(page, Color("#231b2b"))
+	page_margin.add_child(page)
+	var header := _panel(page, Color("#231b2b"))
 	var header_content := _column(header)
 	header_content.add_theme_constant_override("separation", 4)
 	var masthead := HBoxContainer.new()
 	header_content.add_child(masthead)
-	game_title = _label("夜市人生｜七晚挑戰", 30)
+	var game_title := _label("夜市人生｜七晚挑戰", 30)
 	game_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	masthead.add_child(game_title)
 	save_now_button = _button("暫停")
@@ -156,47 +156,72 @@ func _build_interface() -> void:
 	notice_label = _label("", 17)
 	notice_label.add_theme_color_override("font_color", Color("#ffe39a"))
 	header_content.add_child(notice_label)
-	prep_panel = _panel(page, Color("#2c2336"))
+	prep_panel = _panel(page, Color("#1c1b2e"))
 	prep_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(["Noto Sans CJK TC", "Noto Sans CJK SC"])
+	var prep_theme := Theme.new()
+	prep_theme.default_font = font
+	prep_panel.theme = prep_theme
 	var prep_content := _column(prep_panel)
-	var prep_heading := _label("備貨單", 25)
-	prep_content.add_child(prep_heading)
-	var shop_sign: Texture2D = _art("hand_drawn/stall_sign")
-	if shop_sign != null:
-		var sign := _sprite(52)
-		sign.custom_minimum_size.x = 180
-		sign.texture = shop_sign
-		prep_content.add_child(sign)
-	event_label = _label("", 19)
+	prep_content.add_theme_constant_override("separation", 7)
+	var prep_top := HBoxContainer.new()
+	prep_content.add_child(prep_top)
+	var prep_heading := _label("備貨與定價", 25)
+	prep_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prep_top.add_child(prep_heading)
+	upgrades_owned_label = _label("", 14)
+	upgrades_owned_label.custom_minimum_size.x = 410
+	upgrades_owned_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	upgrades_owned_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	upgrades_owned_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	upgrades_owned_label.add_theme_color_override("font_color", Color("#c6b8cd"))
+	prep_top.add_child(upgrades_owned_label)
+	var outlook := HBoxContainer.new()
+	outlook.add_theme_constant_override("separation", 12)
+	prep_content.add_child(outlook)
+	event_label = _label("", 15)
+	event_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	event_label.add_theme_color_override("font_color", Color("#ffd891"))
-	prep_content.add_child(event_label)
-	upgrades_owned_label = _label("", 15)
-	prep_content.add_child(upgrades_owned_label)
-	budget_label = _label("", 16)
-	prep_content.add_child(budget_label)
+	outlook.add_child(event_label)
+	budget_label = _label("", 15)
+	budget_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	budget_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	outlook.add_child(budget_label)
+	prep_mission_label = _label("", 15)
+	prep_mission_label.add_theme_color_override("font_color", Color("#9ae2c8"))
+	prep_content.add_child(prep_mission_label)
 	var prep_scroll := ScrollContainer.new()
 	prep_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	prep_scroll.custom_minimum_size = Vector2(0, 170)
+	prep_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	prep_scroll.custom_minimum_size.y = 190
 	prep_content.add_child(prep_scroll)
-	prep_list = VBoxContainer.new()
+	prep_list = GridContainer.new()
+	prep_list.columns = 2
 	prep_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prep_list.add_theme_constant_override("separation", 8)
+	prep_list.add_theme_constant_override("h_separation", 12)
+	prep_list.add_theme_constant_override("v_separation", 8)
 	prep_scroll.add_child(prep_list)
 	var prep_actions := HBoxContainer.new()
-	prep_actions.add_theme_constant_override("separation", 10)
+	prep_actions.add_theme_constant_override("separation", 12)
 	prep_content.add_child(prep_actions)
-	prep_panel.add_theme_stylebox_override("panel", _paper_panel(Color("#f2e9d5")))
 	var invest_button := _button("投資攤位")
+	invest_button.custom_minimum_size.x = 126
 	invest_button.pressed.connect(_show_screen.bind("invest"))
 	prep_actions.add_child(invest_button)
-	_paper_button(invest_button)
+	prep_feedback_label = _label("", 14)
+	prep_feedback_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	prep_feedback_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	prep_feedback_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prep_feedback_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	prep_feedback_label.add_theme_color_override("font_color", Color("#d5b6a7"))
+	prep_actions.add_child(prep_feedback_label)
 	var start_button := _button("開始營業")
-	start_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	start_button.custom_minimum_size = Vector2(350, 47)
+	start_button.add_theme_font_size_override("font_size", 21)
+	PrepProductCard.paint(start_button, Color("#b5293b"), Color("#d33f49"), Color("#7e1929"))
 	start_button.pressed.connect(_start_business)
 	prep_actions.add_child(start_button)
-	_paper_button(start_button, true)
-	for label in [prep_heading, event_label, upgrades_owned_label, budget_label]:
-		label.add_theme_color_override("font_color", PAPER_INK)
 	business_panel = _panel(page, Color("#2c2336"))
 	business_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var business_content := _column(business_panel)
@@ -204,6 +229,9 @@ func _build_interface() -> void:
 	business_content.add_child(business_heading)
 	business_label = _label("", 17)
 	business_content.add_child(business_label)
+	business_mission_label = _label("", 15)
+	business_mission_label.add_theme_color_override("font_color", Color("#9ae2c8"))
+	business_content.add_child(business_mission_label)
 	order_label = _label("", 17)
 	order_label.add_theme_color_override("font_color", Color("#ffe39a"))
 	business_content.add_child(order_label)
@@ -248,7 +276,7 @@ func _build_interface() -> void:
 	upgrade_list = VBoxContainer.new()
 	upgrade_list.add_theme_constant_override("separation", 12)
 	upgrade_content.add_child(upgrade_list)
-	shell_panel = _panel(margin, Color("#251c2b"))
+	shell_panel = _panel(page_margin, Color("#251c2b"))
 	shell_list = _column(shell_panel)
 	shell_list.add_theme_constant_override("separation", 14)
 	feedback = StallFeedback.new()
@@ -308,7 +336,7 @@ func _refresh() -> void:
 	status_label.text = "第 %d／%d 晚｜現金 %d 元／目標 %d 元｜庫存 %d／%d 份｜%s" % [game.night, game.config["total_nights"], game.cash, game.config["target_cash"], game.total_stock(), game.storage_capacity(), _phase_name()]
 	notice_label.text = game.notice
 	prep_panel.visible = game.phase == "prep"
-	_apply_prep_palette(game.phase == "prep" and screen == "play")
+	_apply_prep_layout(game.phase == "prep" and screen == "play")
 	if game.phase != "business" and not customer_rows.is_empty():
 		for row in customer_rows.values():
 			queue_list.remove_child(row)
@@ -351,54 +379,33 @@ func _refresh_prep() -> void:
 	if last_forecast_event != event_id:
 		last_forecast_event = event_id
 		var forecast: Vector2i = game.budget_forecast()
-		budget_label.text = "今晚常見預算 %d–%d 元（一般客人約中間八成；特殊客人另計）" % [forecast.x, forecast.y]
+		budget_label.text = "一般客人常見預算 %d–%d 元" % [forecast.x, forecast.y]
+		budget_label.tooltip_text = "一般客人約中間八成；特殊客人、熟客和套餐另計。"
 	upgrades_owned_label.text = "已獲升級：" + ("、".join(PackedStringArray(game.owned_upgrades)) if not game.owned_upgrades.is_empty() else "尚無")
-	if prep_rows.is_empty():
-		for index in game.products.size():
-			_build_product_row(index)
-	for index in game.products.size():
-		var row := prep_rows[index]
+	upgrades_owned_label.tooltip_text = upgrades_owned_label.text
+	prep_feedback_label.text = "" if game.notice.begins_with("第 %d 晚事件" % game.night) else game.notice
+	prep_mission_label.text = game.mission_text()
+	# The same cards survive rapid clicks. A new run or a product unlock can change the catalog.
+	if prep_cards.size() > game.products.size():
+		_clear_children(prep_list)
+		prep_cards.clear()
+	for index in range(prep_cards.size(), game.products.size()):
 		var product: Dictionary = game.products[index]
-		var cost: int = game.current_cost(index)
-		var details: Label = row.get_child(1)
-		details.text = "%s｜成本 %d｜售價 %d｜製作 %.1f 秒｜庫存 %d" % [product["name"], cost, product["price"], game.service_seconds(index), product["stock"]]
-		row.get_child(2).disabled = game.cash < cost or game.total_stock() + 1 > game.storage_capacity()
-		row.get_child(3).disabled = game.cash < cost * 5 or game.total_stock() + 5 > game.storage_capacity()
-		row.get_child(4).disabled = int(product["price"]) <= 5
-
-
-func _build_product_row(index: int) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	prep_list.add_child(row)
-	prep_rows.append(row)
-	var icon := _sprite(48)
-	icon.texture = _art("hand_drawn/" + str(game.products[index]["id"]))
-	icon.visible = icon.texture != null
-	row.add_child(icon)
-	var details := _label("", 18)
-	details.add_theme_color_override("font_color", PAPER_INK)
-	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(details)
-	var buy_one := _button("進貨 +1")
-	buy_one.pressed.connect(_buy.bind(index, 1))
-	row.add_child(buy_one)
-	var buy_five := _button("進貨 +5")
-	buy_five.pressed.connect(_buy.bind(index, 5))
-	row.add_child(buy_five)
-	var lower := _button("售價 −5")
-	lower.pressed.connect(_price.bind(index, -5))
-	row.add_child(lower)
-	var raise := _button("售價 +5")
-	raise.pressed.connect(_price.bind(index, 5))
-	row.add_child(raise)
-	for button in [buy_one, buy_five, lower, raise]:
-		_paper_button(button)
+		var card := PrepProductCard.new(product, _art(str(product["id"])))
+		card.buy_one.pressed.connect(_buy.bind(index, 1))
+		card.buy_five.pressed.connect(_buy.bind(index, 5))
+		card.lower.pressed.connect(_price.bind(index, -5))
+		card.raise.pressed.connect(_price.bind(index, 5))
+		prep_list.add_child(card)
+		prep_cards.append(card)
+	var free_space: int = game.storage_capacity() - game.total_stock()
+	for index in game.products.size():
+		prep_cards[index].update(game.products[index], game.current_cost(index), game.service_seconds(index), game.cash, free_space)
 
 
 func _refresh_business() -> void:
 	business_label.text = "今晚：%s｜剩餘 %d 秒｜到店 %d／%d｜出餐 %d｜未成交 %d｜連續出餐 %d" % [game.event.get("name", "無"), ceili(float(game.config["night_seconds"]) - game.elapsed), game.arrivals, game.max_customers(), game.night_served, game.night_missed, game.streak]
+	business_mission_label.text = game.mission_text(true)
 	order_label.text = "每連續成功 %d 次獲得小費。" % game.config["streak_for_tip"]
 	var cooking := PackedStringArray()
 	for order in game.active_orders.values():
@@ -416,16 +423,25 @@ func _refresh_business() -> void:
 		var row: HBoxContainer = customer_rows[customer_id]
 		var portrait: TextureRect = row.get_child(0)
 		var item_icon: TextureRect = row.get_child(3)
+		var side_icon: TextureRect = row.get_child(4)
 		var details: Label = row.get_child(1)
 		var serve_button: Button = row.get_child(2)
-		var index: int = game.product_index(str(customer["product_id"]))
-		var product: Dictionary = game.products[index] if index >= 0 else {}
-		var available: int = game.available_stock(index) if index >= 0 else 0
 		portrait.texture = _art(str(customer.get("portrait", "student")))
 		item_icon.texture = _art(str(customer["product_id"]))
+		var side_id := str(customer.get("side_product_id", ""))
+		side_icon.visible = not side_id.is_empty()
+		if side_icon.visible:
+			side_icon.texture = _art(side_id)
 		portrait.modulate = Color("#ffaaa0") if float(customer["patience"]) < 3.0 else Color.WHITE
 		var quantity := int(customer.get("quantity", 1))
-		details.text = "%s想買%s ×%d｜預算 %d｜耐心 %d 秒｜總價 %d｜庫存 %d" % [customer["name"], product.get("name", "未上架商品"), quantity, customer["budget"], ceili(float(customer["patience"])), int(product.get("price", 0)) * quantity, available]
+		var dish: String = game.order_title(customer)
+		if quantity > 1:
+			dish += " ×%d" % quantity
+		var stock_remaining := PackedStringArray()
+		for item in game.order_items(customer):
+			var index: int = game.product_index(item)
+			stock_remaining.append(str(game.available_stock(index) if index >= 0 else 0))
+		details.text = "%s｜%s｜預算 %d｜耐心 %d 秒｜總價 %d｜庫存 %s" % [customer["name"], dish, customer["budget"], ceili(float(customer["patience"])), game.order_total(customer), "／".join(stock_remaining)]
 		var rule := str(customer.get("rule", ""))
 		if not rule.is_empty():
 			details.text += "\n" + rule
@@ -456,6 +472,7 @@ func _make_customer_row(customer_id: int) -> HBoxContainer:
 	row.add_child(serve_button)
 	var item_icon := _sprite(40)
 	row.add_child(item_icon)
+	row.add_child(_sprite(40))
 	return row
 
 
@@ -465,7 +482,14 @@ func _refresh_summary() -> void:
 		result = "第七晚達到目標，過關！"
 	elif game.phase == "defeat":
 		result = "挑戰失敗。"
-	summary_label.text = "第 %d 晚\n進貨支出：%d 元\n營業收入：%d 元\n連續出餐小費：%d 元\n特殊客人獎勵：%d 元\n攤位投資：%d 元\n攤位費：%d 元\n結餘現金：%d 元\n成功出餐：%d 人｜未成交：%d 人\n剩餘庫存：%d 份\n%s" % [game.night, game.night_spent, game.night_revenue, game.night_tips, game.night_special_rewards, game.night_investment, game.rent_paid, game.cash, game.night_served, game.night_missed, game.total_stock(), result]
+	summary_label.text = (
+		"第 %d 晚｜營業收入 %d 元｜進貨支出 %d 元\n" % [game.night, game.night_revenue, game.night_spent]
+		+ "連續出餐小費 %d 元｜特殊客人獎勵 %d 元｜熟客小費 %d 元\n" % [game.night_tips, game.night_special_rewards, game.night_regular_tips]
+		+ "套餐獎勵 %d 元（%d 組）｜任務獎金 %d 元\n" % [game.night_combo_rewards, game.night_combos, game.night_mission_bonus]
+		+ "攤位投資 %d 元｜攤位費 %d 元｜結餘現金 %d 元\n" % [game.night_investment, game.rent_paid, game.cash]
+		+ "成功出餐 %d 人｜未成交 %d 人｜剩餘庫存 %d 份\n" % [game.night_served, game.night_missed, game.total_stock()]
+		+ result
+	)
 	next_button.visible = game.phase == "summary"
 	restart_button.visible = game.phase == "victory" or game.phase == "defeat"
 
@@ -548,9 +572,9 @@ func _update_progress() -> void:
 		station_bars[slot].value = percent
 
 
-func _on_order_completed(_customer_id: int, product_id: String, paid: int) -> void:
-	var index: int = game.product_index(product_id)
-	var dish: String = game.products[index]["name"]
+func _on_order_completed(customer_id: int, product_id: String, paid: int) -> void:
+	var customer: Dictionary = game.find_customer(customer_id)
+	var dish: String = game.order_title(customer)
 	var at := _business_feedback_origin()
 	feedback.play(&"serve", "%s出餐！" % dish, at, _art(product_id))
 	feedback.play(&"cash", "+%d 元" % paid, at + Vector2(185, 0))
@@ -580,6 +604,7 @@ func _continue_game() -> void:
 	game = GameState.new()
 	saves.restore(game)
 	_connect_game()
+	save_dirty = true
 	_show_screen("play")
 
 
@@ -597,7 +622,7 @@ func _show_screen(destination: String) -> void:
 	if page.visible:
 		_refresh()
 		return
-	_apply_prep_palette(false)
+	_apply_prep_layout(false)
 	_clear_children(shell_list)
 	match screen:
 		"menu": _build_menu()
@@ -660,7 +685,7 @@ func _build_tutorial() -> void:
 	for step in [
 		"1　備貨前先看今晚事件和常見預算。用現金進貨，調整售價。",
 		"2　開店後，商品有庫存且價格在客人預算內，就能點出餐。請留意客人耐心和爐子的進度。",
-		"3　連續成功出餐會有小費。特殊客人有各自的訂單規則與獎勵。",
+		"3　熟客連續兩次順利出餐會給小費或解鎖商品。套餐須備齊兩樣，今晚任務另外發獎金。",
 		"4　結算後選一項升級。備貨時也能花現金投資攤位，投資效果會保留到第七晚。",
 		"5　第七晚結算時看現金是否達標。Esc 可以暫停，遊戲會自動儲存進度。",
 	]:
@@ -703,65 +728,19 @@ func _invest(id: String) -> void:
 
 func _build_records() -> void:
 	shell_list.add_child(_label("最高收入與成就", 32))
-	shell_list.add_child(_label("最高單晚收入 %d 元（含小費與特殊客人獎勵）" % saves.profile["best_income"], 21))
+	shell_list.add_child(_label("最高單晚收入 %d 元（含小費、出餐與任務獎金）" % saves.profile["best_income"], 21))
 	for id in StallSave.ACHIEVEMENTS:
 		var earned: bool = id in saves.profile["achievements"]
 		shell_list.add_child(_label("%s　%s" % ["已達成" if earned else "未達成", StallSave.ACHIEVEMENTS[id]], 19))
 	_shell_button("返回主選單", _show_screen.bind("menu"))
 
 
-func _paper_panel(color: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = Color("#88755c")
-	style.set_border_width_all(1)
-	style.content_margin_left = 18
-	style.content_margin_right = 18
-	style.content_margin_top = 16
-	style.content_margin_bottom = 16
-	return style
-
-
-func _paper_button(button: Button, primary := false) -> void:
-	var normal := _paper_panel(Color("#62654a") if primary else Color("#e6d8ba"))
-	var hover := _paper_panel(Color("#747659") if primary else Color("#d7c5a0"))
-	var pressed := _paper_panel(Color("#4a4d37") if primary else Color("#c6b18a"))
-	var disabled := _paper_panel(Color("#e4ddcc"))
-	for style in [normal, hover, pressed, disabled]:
-		style.content_margin_top = 5
-		style.content_margin_bottom = 5
-		style.content_margin_left = 8
-		style.content_margin_right = 8
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", pressed)
-	button.add_theme_stylebox_override("disabled", disabled)
-	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(state, Color("#fffbe9") if primary else PAPER_INK)
-	button.add_theme_color_override("font_disabled_color", Color("#756b5d"))
-
-
-func _apply_prep_palette(enabled: bool) -> void:
-	if enabled == paper_prepared:
+func _apply_prep_layout(enabled: bool) -> void:
+	if enabled == prep_layout_visible:
 		return
-	paper_prepared = enabled
-	background.texture = PREP_PAPER if enabled else STALL_ART
+	prep_layout_visible = enabled
 	background.modulate = Color.WHITE if enabled else Color("#918292")
-	if enabled:
-		header.add_theme_stylebox_override("panel", _paper_panel(Color("#f2e9d5")))
-		_paper_button(save_now_button)
-	else:
-		var style := _paper_panel(Color("#231b2b"))
-		style.set_corner_radius_all(12)
-		style.set_border_width_all(0)
-		header.add_theme_stylebox_override("panel", style)
-		for state in ["normal", "hover", "pressed", "disabled"]:
-			var colors := {"normal": "#493349", "hover": "#6b4353", "pressed": "#a6625b", "disabled": "#302836"}
-			save_now_button.add_theme_stylebox_override(state, _track_style(Color(colors[state])))
-		for state in ["font_color", "font_hover_color", "font_focus_color"]:
-			save_now_button.remove_theme_color_override(state)
-		save_now_button.add_theme_color_override("font_pressed_color", Color.WHITE)
-		save_now_button.add_theme_color_override("font_disabled_color", Color("#c3a9bb"))
-	game_title.add_theme_color_override("font_color", PAPER_INK if enabled else Color("#f6f4ee"))
-	status_label.add_theme_color_override("font_color", PAPER_INK if enabled else Color("#f6f4ee"))
-	notice_label.add_theme_color_override("font_color", PAPER_MUTED if enabled else Color("#ffe39a"))
+	page_margin.add_theme_constant_override("margin_left", 48 if enabled else 24)
+	page_margin.add_theme_constant_override("margin_right", 48 if enabled else 24)
+	page_margin.add_theme_constant_override("margin_top", 48 if enabled else 18)
+	notice_label.visible = not enabled

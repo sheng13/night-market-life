@@ -1,6 +1,6 @@
 {
   "starting_cash": 220,
-  "target_cash": 1550,
+  "target_cash": 2100,
   "total_nights": 7,
   "night_seconds": 50,
   "customer_interval": 4.8,
@@ -10,5 +10,7 @@
   "base_tip": 12,
   "storage_capacity": 24,
   "special_chance": 0.16,
-  "special_from_night": 2
+  "special_from_night": 2,
+  "combo_chance": 0.22,
+  "regular_arrival_index": 2
 }

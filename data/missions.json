@@ -1,0 +1,9 @@
+{
+  "missions": [
+    {"id":"tofu_stand","name":"臭豆腐夯賣","type":"product","item":"tofu","target":3,"bonus":50},
+    {"id":"tea_stand","name":"珍奶招牌","type":"product","item":"tea","target":3,"bonus":50},
+    {"id":"busy_stand","name":"好生意","type":"units","target":8,"bonus":42},
+    {"id":"combo_fans","name":"套餐時間","type":"combos","target":2,"bonus":48},
+    {"id":"perfect_night","name":"不讓客人等走","type":"perfect","target":6,"bonus":60}
+  ]
+}
