@@ -1,10 +1,10 @@
 {
   "products": [
     {"id": "sausage", "name": "烤香腸", "cost": 20, "default_price": 40, "prepare_seconds": 2.0, "color": "#ed8b62"},
-    {"id": "tea", "name": "珍珠奶茶", "cost": 24, "default_price": 48, "prepare_seconds": 2.5, "color": "#b993df"},
+    {"id": "tea", "cold": true, "name": "珍珠奶茶", "cost": 24, "default_price": 48, "prepare_seconds": 2.5, "color": "#b993df"},
     {"id": "cutlet", "name": "雞排", "cost": 34, "default_price": 68, "prepare_seconds": 4.0, "color": "#e8b65c"},
     {"id": "sweet_potato", "name": "地瓜球", "cost": 16, "default_price": 34, "prepare_seconds": 3.0, "color": "#dfb95d"},
     {"id": "tofu", "name": "臭豆腐", "cost": 27, "default_price": 55, "prepare_seconds": 4.5, "color": "#9dbb7e"},
-    {"id": "shaved_ice", "name": "刨冰", "cost": 23, "default_price": 47, "prepare_seconds": 3.5, "color": "#91d6e8"}
+    {"id": "shaved_ice", "cold": true, "name": "刨冰", "cost": 23, "default_price": 47, "prepare_seconds": 3.5, "color": "#91d6e8"}
   ]
 }

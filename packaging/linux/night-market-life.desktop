@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=夜市人生
+Comment=經營夜市攤位的七晚挑戰
+Exec=night-market-life
+Icon=night-market-life
+Terminal=false
+Categories=Game;Simulation;

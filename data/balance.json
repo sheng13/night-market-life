@@ -1,11 +1,14 @@
 {
   "starting_cash": 220,
-  "target_cash": 1300,
+  "target_cash": 1550,
   "total_nights": 7,
   "night_seconds": 50,
   "customer_interval": 4.8,
   "max_customers": 12,
   "night_rent": 35,
   "streak_for_tip": 3,
-  "base_tip": 12
+  "base_tip": 12,
+  "storage_capacity": 24,
+  "special_chance": 0.16,
+  "special_from_night": 2
 }

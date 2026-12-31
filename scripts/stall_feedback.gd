@@ -13,7 +13,7 @@ const COLORS := {
 	&"victory": Color("#ffc769"),
 }
 
-var streams: Dictionary = {}
+var players: Dictionary = {}
 var font: Font
 var effects: Array[Dictionary] = []
 
@@ -22,16 +22,17 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	font = get_theme_default_font()
 	for cue in CUES:
-		streams[cue] = load(CUES[cue])
+		var player := AudioStreamPlayer.new()
+		player.stream = load(CUES[cue])
+		player.volume_db = -7.0
+		player.max_polyphony = 4
+		add_child(player)
+		players[cue] = player
 	set_process(false)
 
 
 func play(cue: StringName, text: String, at: Vector2, sprite: Texture2D = null) -> void:
-	var player := AudioStreamPlayer.new()
-	player.stream = streams[cue]
-	player.volume_db = -7.0
-	add_child(player)
-	player.finished.connect(player.queue_free)
+	var player: AudioStreamPlayer = players[cue]
 	player.play()
 	effects.append({
 		"cue": cue, "text": text, "origin": at, "elapsed": 0.0, "sprite": sprite,

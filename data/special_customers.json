@@ -1,0 +1,7 @@
+{
+  "customers": [
+    {"id":"food_creator","name":"美食網紅","portrait":"tourist","budget_min":65,"budget_max":105,"patience_min":9,"patience_max":14,"preferred_products":["cutlet","shaved_ice"],"rule":"出餐獎勵 22 元，還會帶來一位普通客人","reward":22,"referral":true},
+    {"id":"big_eater","name":"大胃王","portrait":"worker","budget_min":95,"budget_max":165,"patience_min":13,"patience_max":20,"preferred_products":["cutlet","sausage","sweet_potato"],"rule":"同款點兩份，結帳付兩份並加 12 元；製作時間增加 50%","quantity":2,"service_multiplier":1.5,"reward":12},
+    {"id":"picky_grandma","name":"挑剔阿嬤","portrait":"picky","budget_min":55,"budget_max":85,"patience_min":9,"patience_max":13,"preferred_products":["tofu","tea"],"rule":"出餐時耐心剩至少 5 秒，獎勵 30 元","reward":30,"reward_min_patience":5}
+  ]
+}

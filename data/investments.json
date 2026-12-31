@@ -1,0 +1,7 @@
+{
+  "investments": [
+    {"id":"fridge","name":"大冰箱","cost":105,"description":"容量增加 12 份。奶茶與刨冰進貨便宜 30%，製作快 30%。","capacity_bonus":12,"cold_cost_multiplier":0.7,"cold_service_multiplier":0.7},
+    {"id":"stove","name":"第二個爐子","cost":85,"description":"可同時製作兩筆不同客人的訂單，各有獨立進度條。","extra_stations":1},
+    {"id":"decor","name":"招牌裝潢","cost":155,"description":"客人上門間隔縮短 16%，每晚上限多 2 人，特殊客人機率增加 8 個百分點。","arrival_multiplier":0.84,"extra_customers":2,"special_bonus":0.08}
+  ]
+}
