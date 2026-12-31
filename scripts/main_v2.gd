@@ -1,5 +1,6 @@
 extends Control
 
+const UI_FONT = preload("res://fonts/NightMarketSansTC.otf")
 const StallSave = preload("res://scripts/stall_save.gd")
 const GameState = preload("res://scripts/game_state.gd")
 const StallFeedback = preload("res://scripts/stall_feedback.gd")
@@ -59,6 +60,8 @@ var upgrade_list: VBoxContainer
 
 
 func _ready() -> void:
+	theme = Theme.new()
+	theme.default_font = UI_FONT
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.set_icon(APP_ICON.get_image())
 	get_window().min_size = Vector2i(550, 390)
@@ -164,11 +167,6 @@ func _build_interface() -> void:
 	header_content.add_child(notice_label)
 	prep_panel = _panel(page, Color("#1c1b2e"))
 	prep_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Noto Sans CJK TC", "Noto Sans CJK SC"])
-	var prep_theme := Theme.new()
-	prep_theme.default_font = font
-	prep_panel.theme = prep_theme
 	var prep_content := _column(prep_panel)
 	prep_content.add_theme_constant_override("separation", 7)
 	var prep_top := HBoxContainer.new()

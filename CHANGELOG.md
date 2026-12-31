@@ -35,3 +35,8 @@
 ## v0.4.3 · 第四階段續玩修正版
 
 修正只有紀錄的存檔擋住續玩。
+
+## v0.4.4 · 跨平台封裝
+
+- 以 v0.4.3 的遊戲規則與存檔格式匯出 Windows x86_64、macOS Universal、Web 及 Linux x86_64。
+- 加入繁體中文介面所需的字型，來源為 Noto Sans CJK TC，裁切成遊戲介面所需字元並改名。授權見 `fonts/OFL-Noto-CJK.txt`。
