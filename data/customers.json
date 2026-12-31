@@ -1,7 +1,8 @@
 {
   "customers": [
-    {"name": "學生", "budget_min": 30, "budget_max": 50, "patience_min": 11, "patience_max": 16},
-    {"name": "上班族", "budget_min": 45, "budget_max": 75, "patience_min": 8, "patience_max": 13},
-    {"name": "旅客", "budget_min": 40, "budget_max": 65, "patience_min": 13, "patience_max": 19}
+    {"id": "student", "name": "學生", "budget_min": 35, "budget_max": 60, "patience_min": 14, "patience_max": 20, "preferred_products": ["sausage", "sweet_potato", "tea"]},
+    {"id": "worker", "name": "上班族", "budget_min": 55, "budget_max": 90, "patience_min": 10, "patience_max": 15, "preferred_products": ["cutlet", "tea", "tofu"]},
+    {"id": "tourist", "name": "觀光客", "budget_min": 55, "budget_max": 100, "patience_min": 16, "patience_max": 24, "preferred_products": ["tofu", "shaved_ice", "cutlet"]},
+    {"id": "picky", "name": "奧客", "budget_min": 45, "budget_max": 75, "patience_min": 7, "patience_max": 11, "preferred_products": ["cutlet", "shaved_ice"]}
   ]
 }

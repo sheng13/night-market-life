@@ -1,7 +1,10 @@
 {
   "upgrades": [
-    {"id": "sign", "name": "亮眼招牌", "description": "吸引更多客人。"},
-    {"id": "grill", "name": "快速烤爐", "description": "縮短出餐時間。"},
-    {"id": "storage", "name": "保鮮箱", "description": "增加庫存容量。"}
+    {"id": "fast_service", "name": "快速出餐", "description": "製作時間縮短 15%。", "effect": "service_multiplier", "value": 0.85},
+    {"id": "patient", "name": "親切招呼", "description": "每位客人耐心增加 3 秒。", "effect": "patience_bonus", "value": 3},
+    {"id": "discount", "name": "進貨折扣", "description": "進貨成本降低 10%。", "effect": "cost_multiplier", "value": 0.9},
+    {"id": "sign", "name": "亮眼招牌", "description": "客人上門間隔縮短 10%。", "effect": "arrival_multiplier", "value": 0.9},
+    {"id": "tips", "name": "貼心服務", "description": "每次連續出餐獎勵增加 5 元。", "effect": "tip_bonus", "value": 5},
+    {"id": "stamina", "name": "熟練手法", "description": "製作時間縮短 10%。", "effect": "service_multiplier", "value": 0.9}
   ]
 }
