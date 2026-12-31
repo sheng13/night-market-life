@@ -27,6 +27,7 @@ var spawn_clock := 0.0
 var arrivals := 0
 var next_customer_id := 1
 var active_order_id := -1
+var order_queue: Array[int] = []
 var order_remaining := 0.0
 var streak := 0
 var night_spent := 0
@@ -147,6 +148,9 @@ func service_seconds(product_index: int) -> float:
 func tick(delta: float) -> void:
 	if phase != "business":
 		return
+	var previous_order := active_order_id
+	var previous_arrivals := arrivals
+	var previous_missed := night_missed
 	elapsed += delta
 	spawn_clock += delta
 	if active_order_id >= 0:
@@ -160,19 +164,22 @@ func tick(delta: float) -> void:
 			customers.remove_at(index)
 			night_missed += 1
 			streak = 0
+			order_queue.erase(int(customer["id"]))
 			if int(customer["id"]) == active_order_id:
 				active_order_id = -1
 				order_remaining = 0.0
 			notice = "%s等太久離開，連續出餐中斷。" % customer["name"]
 		else:
 			customers[index] = customer
+	_start_next_order()
 	if elapsed >= float(config["night_seconds"]):
 		finish_night()
 		return
 	if spawn_clock >= customer_interval() and arrivals < int(config["max_customers"]):
 		spawn_clock -= customer_interval()
 		_spawn_customer()
-	changed.emit()
+	if active_order_id != previous_order or arrivals != previous_arrivals or night_missed != previous_missed:
+		changed.emit()
 
 
 func _spawn_customer() -> void:
@@ -203,21 +210,61 @@ func product_index(product_id: String) -> int:
 	return -1
 
 
+func available_stock(product_index_value: int) -> int:
+	var product: Dictionary = products[product_index_value]
+	var available := int(product["stock"])
+	for customer in customers:
+		var customer_id := int(customer["id"])
+		if customer["product_id"] == product["id"] and (customer_id == active_order_id or customer_id in order_queue):
+			available -= 1
+	return available
+
+
+func serve_block_reason(customer: Dictionary) -> String:
+	var customer_id := int(customer["id"])
+	if customer_id == active_order_id:
+		return "製作中"
+	if customer_id in order_queue:
+		return "已接單・等候製作"
+	var index := product_index(str(customer["product_id"]))
+	if index < 0:
+		return "商品無法供應"
+	var reasons := PackedStringArray()
+	if available_stock(index) <= 0:
+		reasons.append("庫存不足" if int(products[index]["stock"]) <= 0 else "庫存已預留")
+	if int(products[index]["price"]) > int(customer["budget"]):
+		reasons.append("超過預算")
+	return "／".join(reasons)
+
+
 func serve(customer_id: int) -> bool:
-	if phase != "business" or active_order_id >= 0:
+	if phase != "business":
 		return false
 	for customer in customers:
 		if int(customer["id"]) != customer_id:
 			continue
-		var index := product_index(str(customer["product_id"]))
-		if index < 0 or int(products[index]["stock"]) <= 0 or int(products[index]["price"]) > int(customer["budget"]):
+		if not serve_block_reason(customer).is_empty():
 			return false
-		active_order_id = customer_id
-		order_remaining = service_seconds(index)
-		notice = "正在製作%s，約需 %.1f 秒。" % [products[index]["name"], order_remaining]
+		order_queue.append(customer_id)
+		_start_next_order()
+		if customer_id != active_order_id:
+			notice = "已接受%s的訂單，等候製作。" % customer["name"]
 		changed.emit()
 		return true
 	return false
+
+
+func _start_next_order() -> void:
+	if active_order_id >= 0 or order_queue.is_empty():
+		return
+	var customer_id: int = order_queue.pop_front()
+	for customer in customers:
+		if int(customer["id"]) == customer_id:
+			var index := product_index(str(customer["product_id"]))
+			active_order_id = customer_id
+			order_remaining = service_seconds(index)
+			notice = "正在製作%s，約需 %.1f 秒。" % [products[index]["name"], order_remaining]
+			return
 
 
 func _complete_order() -> void:
@@ -253,6 +300,7 @@ func finish_night() -> void:
 		return
 	night_missed += customers.size()
 	customers.clear()
+	order_queue.clear()
 	active_order_id = -1
 	order_remaining = 0.0
 	streak = 0

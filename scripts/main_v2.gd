@@ -14,6 +14,8 @@ var business_panel: PanelContainer
 var business_label: Label
 var order_label: Label
 var queue_list: VBoxContainer
+var empty_queue_label: Label
+var customer_rows: Dictionary = {}
 var summary_panel: PanelContainer
 var summary_label: Label
 var next_button: Button
@@ -25,6 +27,7 @@ var upgrade_list: VBoxContainer
 func _ready() -> void:
 	game = GameState.new()
 	_build_interface()
+	game.changed.connect(_refresh)
 	_refresh()
 
 
@@ -40,6 +43,7 @@ func _process(delta: float) -> void:
 
 func _build_interface() -> void:
 	var background := ColorRect.new()
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	background.color = Color("#142334")
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
@@ -97,6 +101,8 @@ func _build_interface() -> void:
 	queue_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	queue_list.add_theme_constant_override("separation", 8)
 	queue_scroll.add_child(queue_list)
+	empty_queue_label = _label("目前沒有等待中的客人。", 18)
+	queue_list.add_child(empty_queue_label)
 	var close_button := _button("提早結束本晚並結算")
 	close_button.pressed.connect(_finish_night)
 	business_content.add_child(close_button)
@@ -167,6 +173,11 @@ func _refresh() -> void:
 	status_label.text = "第 %d／%d 晚　｜　現金 %d 元／目標 %d 元　｜　庫存 %d 份　｜　階段：%s" % [game.night, game.config["total_nights"], game.cash, game.config["target_cash"], game.total_stock(), _phase_name()]
 	notice_label.text = game.notice
 	prep_panel.visible = game.phase == "prep"
+	if game.phase != "business" and not customer_rows.is_empty():
+		for row in customer_rows.values():
+			queue_list.remove_child(row)
+			row.queue_free()
+		customer_rows.clear()
 	business_panel.visible = game.phase == "business"
 	summary_panel.visible = game.phase == "summary" or game.phase == "victory" or game.phase == "defeat"
 	upgrade_panel.visible = game.phase == "upgrade"
@@ -232,30 +243,54 @@ func _refresh_prep() -> void:
 
 func _refresh_business() -> void:
 	business_label.text = "今晚：%s｜剩餘 %d 秒｜到店 %d／%d｜出餐 %d｜未成交 %d｜連續出餐 %d" % [game.event.get("name", "無"), ceili(float(game.config["night_seconds"]) - game.elapsed), game.arrivals, game.config["max_customers"], game.night_served, game.night_missed, game.streak]
-	order_label.text = "正在製作：剩餘 %.1f 秒" % game.order_remaining if game.active_order_id >= 0 else "目前可選客人出餐。每連續成功 %d 次獲得小費。" % game.config["streak_for_tip"]
-	_clear_children(queue_list)
-	if game.customers.is_empty():
-		queue_list.add_child(_label("目前沒有等待中的客人。", 18))
-		return
+	order_label.text = "每連續成功 %d 次獲得小費。" % game.config["streak_for_tip"]
+	if game.active_order_id >= 0:
+		order_label.text = "製作剩餘 %.1f 秒｜待製作 %d 筆｜%s" % [game.order_remaining, game.order_queue.size(), order_label.text]
+	empty_queue_label.visible = game.customers.is_empty()
+	var visible_ids := {}
 	for customer in game.customers:
-		var product_index: int = game.product_index(str(customer["product_id"]))
-		if product_index < 0:
-			continue
-		var product: Dictionary = game.products[product_index]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		queue_list.add_child(row)
-		var swatch := ColorRect.new()
-		swatch.color = Color("#f1c76d") if int(customer["id"]) != game.active_order_id else Color("#72d8c5")
-		swatch.custom_minimum_size = Vector2(20, 48)
-		row.add_child(swatch)
-		var details := _label("%s想買%s｜預算 %d｜剩餘耐心 %d 秒｜售價 %d｜庫存 %d" % [customer["name"], product["name"], customer["budget"], ceili(float(customer["patience"])), product["price"], product["stock"]], 17)
-		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(details)
-		var serve_button := _button("製作中" if int(customer["id"]) == game.active_order_id else "出餐")
-		serve_button.disabled = game.active_order_id >= 0 or int(product["stock"]) <= 0 or int(product["price"]) > int(customer["budget"])
-		serve_button.pressed.connect(_serve.bind(int(customer["id"])))
-		row.add_child(serve_button)
+		var customer_id := int(customer["id"])
+		visible_ids[customer_id] = true
+		if not customer_rows.has(customer_id):
+			customer_rows[customer_id] = _make_customer_row(customer_id)
+		var row: HBoxContainer = customer_rows[customer_id]
+		var swatch: ColorRect = row.get_child(0)
+		var details: Label = row.get_child(1)
+		var serve_button: Button = row.get_child(2)
+		var index: int = game.product_index(str(customer["product_id"]))
+		var product: Dictionary = game.products[index] if index >= 0 else {}
+		var available: int = game.available_stock(index) if index >= 0 else 0
+		swatch.color = Color("#72d8c5") if customer_id == game.active_order_id else Color("#f1c76d")
+		details.text = "%s想買%s｜預算 %d｜剩餘耐心 %d 秒｜售價 %d｜可用庫存 %d" % [customer["name"], product.get("name", "未上架商品"), customer["budget"], ceili(float(customer["patience"])), product.get("price", 0), available]
+		var reason: String = game.serve_block_reason(customer)
+		serve_button.text = "出餐" if reason.is_empty() else reason
+		if serve_button.disabled != (not reason.is_empty()):
+			serve_button.disabled = not reason.is_empty()
+	for customer_id in customer_rows.keys():
+		if not visible_ids.has(customer_id):
+			var row: HBoxContainer = customer_rows[customer_id]
+			queue_list.remove_child(row)
+			row.queue_free()
+			customer_rows.erase(customer_id)
+
+
+func _make_customer_row(customer_id: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	queue_list.add_child(row)
+	var swatch := ColorRect.new()
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	swatch.custom_minimum_size = Vector2(20, 48)
+	row.add_child(swatch)
+	var details := _label("", 17)
+	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(details)
+	var serve_button := _button("出餐")
+	serve_button.custom_minimum_size.x = 230
+	serve_button.pressed.connect(_serve.bind(customer_id))
+	row.add_child(serve_button)
+	return row
 
 
 func _refresh_summary() -> void:
@@ -280,37 +315,30 @@ func _refresh_upgrades() -> void:
 
 func _buy(index: int, count: int) -> void:
 	game.buy(index, count)
-	_refresh()
 
 
 func _price(index: int, amount: int) -> void:
 	game.change_price(index, amount)
-	_refresh()
 
 
 func _start_business() -> void:
 	game.start_business()
-	_refresh()
 
 
 func _serve(customer_id: int) -> void:
 	game.serve(customer_id)
-	_refresh()
 
 
 func _finish_night() -> void:
 	game.finish_night()
-	_refresh()
 
 
 func _show_upgrades() -> void:
 	game.show_upgrades()
-	_refresh()
 
 
 func _choose_upgrade(upgrade_id: String) -> void:
 	game.choose_upgrade(upgrade_id)
-	_refresh()
 
 
 func _restart() -> void:
