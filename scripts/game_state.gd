@@ -1,6 +1,10 @@
 extends RefCounted
 
 signal changed
+signal order_started(customer_id: int)
+signal order_completed(customer_id: int, product_id: String, paid: int)
+signal customer_left(customer_id: int)
+signal victory
 
 var rng := RandomNumberGenerator.new()
 var config: Dictionary = {}
@@ -161,6 +165,7 @@ func tick(delta: float) -> void:
 		var customer: Dictionary = customers[index]
 		customer["patience"] = float(customer["patience"]) - delta
 		if float(customer["patience"]) <= 0.0:
+			customer_left.emit(int(customer["id"]))
 			customers.remove_at(index)
 			night_missed += 1
 			streak = 0
@@ -195,6 +200,7 @@ func _spawn_customer() -> void:
 	customers.append({
 		"id": next_customer_id,
 		"name": str(kind["name"]),
+		"type_id": str(kind["id"]),
 		"product_id": product_id,
 		"budget": rng.randi_range(int(kind["budget_min"]), int(kind["budget_max"])) + int(event.get("budget_bonus", 0)),
 		"patience": float(rng.randi_range(int(kind["patience_min"]), int(kind["patience_max"])) + int(modifiers["patience_bonus"]))
@@ -263,6 +269,7 @@ func _start_next_order() -> void:
 			var index := product_index(str(customer["product_id"]))
 			active_order_id = customer_id
 			order_remaining = service_seconds(index)
+			order_started.emit(customer_id)
 			notice = "正在製作%s，約需 %.1f 秒。" % [products[index]["name"], order_remaining]
 			return
 
@@ -288,6 +295,7 @@ func _complete_order() -> void:
 			tip = int(config["base_tip"]) + int(modifiers["tip_bonus"])
 			cash += tip
 			night_tips += tip
+		order_completed.emit(active_order_id, str(product["id"]), price + tip)
 		customers.remove_at(index)
 		notice = "賣出%s，收入 %d 元%s" % [product["name"], price, "，連續出餐小費 +%d 元！" % tip if tip > 0 else "。"]
 		break
@@ -312,6 +320,8 @@ func finish_night() -> void:
 	elif night >= int(config["total_nights"]):
 		won = cash >= int(config["target_cash"])
 		phase = "victory" if won else "defeat"
+		if won:
+			victory.emit()
 		notice = "達成目標，夜市經營成功！" if won else "第七晚未達目標，挑戰失敗。"
 	else:
 		phase = "summary"
