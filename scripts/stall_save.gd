@@ -14,6 +14,7 @@ const STAGE_FOUR_KEYS := [
 	"unlocked_products", "regular_streaks", "regular_visited", "mission", "night_sales",
 	"night_combos", "night_combo_rewards", "night_regular_tips", "night_mission_bonus",
 ]
+const OPTIONAL_FIELDS := ["prep_receipts"]
 const ACHIEVEMENTS := {
 	"first_sale": "第一筆生意",
 	"first_tip": "連續出餐有小費",
@@ -108,6 +109,22 @@ func _valid_run(run: Dictionary, version: int) -> bool:
 			return false
 	if run["phase"] not in PHASES or int(run["night"]) < 1 or int(run["night"]) > 7 or int(run["cash"]) < 0:
 		return false
+	if run.has("prep_receipts"):
+		if not run["prep_receipts"] is Dictionary:
+			return false
+		var paid := 0
+		for id in run["prep_receipts"]:
+			var receipt: Variant = run["prep_receipts"][id]
+			if not receipt is Dictionary or not receipt.get("units") is int or not receipt.get("paid") is int:
+				return false
+			var stock: Variant = run["inventory"].get(id)
+			if not stock is Dictionary or not stock.get("stock") is int:
+				return false
+			if receipt["units"] <= 0 or receipt["units"] > stock["stock"] or receipt["paid"] <= 0:
+				return false
+			paid += receipt["paid"]
+		if paid > run["night_spent"] or (paid > 0 and run["phase"] != "prep"):
+			return false
 	for item in run["inventory"].values():
 		if not item is Dictionary or not item.get("stock") is int or not item.get("price") is int:
 			return false
@@ -157,7 +174,7 @@ func _use_save(data: Dictionary) -> void:
 
 
 func restore(game: RefCounted) -> void:
-	for key in STATE_KEYS + STAGE_FOUR_KEYS:
+	for key in STATE_KEYS + STAGE_FOUR_KEYS + OPTIONAL_FIELDS:
 		if not saved_run.has(key):
 			continue
 		if ARRAY_ITEMS.has(key):
@@ -202,7 +219,7 @@ func _unlock(id: String) -> void:
 func write(game: RefCounted) -> bool:
 	observe(game)
 	var run := {"rng_state": game.rng.state, "inventory": {}}
-	for key in STATE_KEYS + STAGE_FOUR_KEYS:
+	for key in STATE_KEYS + STAGE_FOUR_KEYS + OPTIONAL_FIELDS:
 		run[key] = game.get(key)
 	for product in game.products:
 		run["inventory"][product["id"]] = {"stock": product["stock"], "price": product["price"]}

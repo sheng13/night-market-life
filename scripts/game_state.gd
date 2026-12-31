@@ -53,6 +53,7 @@ var active_orders: Dictionary = {}
 var order_queue: Array[int] = []
 var streak := 0
 var night_spent := 0
+var prep_receipts: Dictionary = {}
 var night_revenue := 0
 var night_tips := 0
 var night_served := 0
@@ -143,7 +144,42 @@ func buy(product_index: int, count: int) -> bool:
 	night_spent += total
 	product["stock"] = int(product["stock"]) + count
 	products[product_index] = product
+	var receipt: Dictionary = prep_receipts.get(product["id"], {"units": 0, "paid": 0})
+	receipt["units"] += count
+	receipt["paid"] += total
+	prep_receipts[product["id"]] = receipt
 	notice = "已進貨 %s %d 份，花費 %d 元。" % [product["name"], count, total]
+	changed.emit()
+	return true
+
+
+func cash_after_rent() -> int:
+	return maxi(0, cash - int(config["night_rent"]))
+
+
+func needs_purchase_confirmation(index: int, count: int) -> bool:
+	if phase != "prep" or index < 0 or index >= products.size() or count not in [1, 5]:
+		return false
+	var price := current_cost(index) * count
+	return total_stock() + count <= storage_capacity() and cash >= price and cash - price < int(config["night_rent"])
+
+
+func refund(index: int) -> bool:
+	if phase != "prep" or index < 0 or index >= products.size():
+		return false
+	var product: Dictionary = products[index]
+	var receipt: Dictionary = prep_receipts.get(product["id"], {})
+	if receipt.is_empty():
+		return false
+	var units := int(receipt["units"])
+	var paid := int(receipt["paid"])
+	if units <= 0 or units > int(product["stock"]) or paid <= 0 or paid > night_spent:
+		return false
+	product["stock"] = int(product["stock"]) - units
+	cash += paid
+	night_spent -= paid
+	prep_receipts.erase(product["id"])
+	notice = "已退回%s %d 份，全額退款 %d 元。" % [product["name"], units, paid]
 	changed.emit()
 	return true
 
@@ -161,6 +197,7 @@ func change_price(product_index: int, difference: int) -> void:
 func start_business() -> void:
 	if phase != "prep":
 		return
+	prep_receipts.clear()
 	if cash <= 0 and total_stock() == 0:
 		phase = "defeat"
 		notice = "資金與庫存都已歸零，遊戲結束。"
@@ -238,6 +275,65 @@ func budget_forecast() -> Vector2i:
 			break
 	var bonus := int(event.get("budget_bonus", 0))
 	return result + Vector2i(bonus, bonus)
+
+
+# Estimate demand from the same preferences and order mixes used by the spawn rules.
+func demand_forecast() -> Dictionary:
+	var scores := {}
+	for product in products:
+		scores[product["id"]] = 0.0
+	if products.is_empty() or customer_types.is_empty():
+		return scores
+	var expected_visits := mini(max_customers(), ceili(float(config["night_seconds"]) / customer_interval()))
+	var regular_visits := 1.0 if not regulars.is_empty() and expected_visits > int(config["regular_arrival_index"]) else 0.0
+	var special_share := 0.0
+	if night >= int(config["special_from_night"]) and not special_types.is_empty():
+		special_share = float(config["special_chance"]) + float(investment_effect("decor", "special_bonus", 0.0))
+	var other_visits := float(expected_visits) - regular_visits
+	var special_visits := other_visits * special_share
+	var ordinary_visits := other_visits - special_visits
+	var combo_visits := ordinary_visits * float(config["combo_chance"]) if not combos.is_empty() else 0.0
+	for kind in customer_types:
+		_add_customer_demand(scores, kind, (ordinary_visits - combo_visits) / customer_types.size(), false)
+	for kind in special_types:
+		_add_customer_demand(scores, kind, special_visits / special_types.size(), true)
+	if regular_visits > 0.0:
+		_add_customer_demand(scores, regulars[(night - 1) % regulars.size()], regular_visits, true)
+	for combo in combos:
+		var price := 0
+		var valid := true
+		for id in combo["items"]:
+			var index := product_index(id)
+			if index < 0:
+				valid = false
+				break
+			price += int(products[index]["price"])
+		if valid:
+			var ready := _affordable_share(combo, price)
+			for id in combo["items"]:
+				scores[id] += combo_visits * ready / combos.size()
+	return scores
+
+
+func _add_customer_demand(scores: Dictionary, kind: Dictionary, visits: float, prefer_only: bool) -> void:
+	var favorites: Array = kind["preferred_products"]
+	var preferred_share := (1.0 if prefer_only else 0.7) if not favorites.is_empty() else 0.0
+	var quantity := int(kind.get("quantity", 1))
+	for index in products.size():
+		var product: Dictionary = products[index]
+		var weight := (1.0 - preferred_share) / products.size()
+		if product["id"] in favorites:
+			weight += preferred_share / favorites.size()
+		var available_time := float(kind["patience_max"]) + float(modifiers["patience_bonus"])
+		if available_time >= service_seconds(index) * float(kind.get("service_multiplier", 1.0)):
+			scores[product["id"]] += visits * weight * quantity * _affordable_share(kind, int(product["price"]) * quantity)
+
+
+func _affordable_share(kind: Dictionary, price: int) -> float:
+	var bonus := int(event.get("budget_bonus", 0))
+	var low := int(kind["budget_min"]) + bonus
+	var high := int(kind["budget_max"]) + bonus
+	return clampf(float(high - maxi(low, price) + 1) / float(high - low + 1), 0.0, 1.0)
 
 
 func tick(delta: float) -> void:
@@ -577,8 +673,9 @@ func finish_night() -> void:
 	order_queue.clear()
 	active_orders.clear()
 	streak = 0
-	rent_paid = mini(cash, int(config["night_rent"]))
-	cash -= rent_paid
+	var settled_cash := cash_after_rent()
+	rent_paid = cash - settled_cash
+	cash = settled_cash
 	if cash == 0 and total_stock() == 0:
 		phase = "defeat"
 		notice = "資金與庫存都已歸零，遊戲結束。"

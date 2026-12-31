@@ -4,6 +4,7 @@ var buy_one: Button
 var buy_five: Button
 var lower: Button
 var raise: Button
+var refund_button: Button
 var price: Label
 var stock: Label
 var details: Label
@@ -61,19 +62,22 @@ func _init(product: Dictionary, texture: Texture2D) -> void:
 	buy_five = _action("進貨 +5", controls)
 	lower = _action("售價 −5", controls)
 	raise = _action("售價 +5", controls)
+	refund_button = _action("退貨", controls)
 	for button in [buy_one, buy_five]:
 		paint(button, Color("#a95329"), Color("#ce7139"), Color("#743920"))
-	for button in [lower, raise]:
+	for button in [lower, raise, refund_button]:
 		paint(button, Color("#393345"), Color("#54415a"), Color("#694655"))
 
 
-func update(product: Dictionary, cost: int, seconds: float, cash: int, free_space: int) -> void:
+func update(product: Dictionary, cost: int, seconds: float, cash: int, free_space: int, receipt: Dictionary = {}) -> void:
 	price.text = "售價 %d 元" % product["price"]
 	stock.text = "庫存 %d 份" % product["stock"]
 	details.text = "成本 %d 元　・　製作 %.1f 秒" % [cost, seconds]
 	buy_one.disabled = cash < cost or free_space < 1
 	buy_five.disabled = cash < cost * 5 or free_space < 5
 	lower.disabled = int(product["price"]) <= 5
+	refund_button.disabled = receipt.is_empty()
+	refund_button.tooltip_text = "只能退回今晚尚未開店的進貨" if receipt.is_empty() else "退回 %d 份，原價退 %d 元" % [receipt["units"], receipt["paid"]]
 
 
 func _action(title: String, parent: HBoxContainer) -> Button:

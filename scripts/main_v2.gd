@@ -35,7 +35,11 @@ var prep_mission_label: Label
 var business_mission_label: Label
 var upgrades_drawn := false
 var event_label: Label
-var upgrades_owned_label: Label
+var upgrades_owned_button: Button
+var popular_label: Label
+var market_cache_key := ""
+var pending_purchase := Vector2i(-1, 0)
+var summary_menu_button: Button
 var business_panel: PanelContainer
 var business_heading: Label
 var business_label: Label
@@ -115,9 +119,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		match screen:
 			"play": _pause()
-			"pause", "invest": _show_screen("play")
+			"pause", "invest", "owned_upgrades", "confirm_buy": _show_screen("play")
 			"tutorial": _close_tutorial()
 			"confirm": _show_screen("menu")
+			"confirm_replay": _show_screen("play")
 			"confirm_close": _show_screen("play")
 		get_viewport().set_input_as_handled()
 
@@ -152,7 +157,7 @@ func _build_interface() -> void:
 	save_now_button = _button("暫停")
 	save_now_button.pressed.connect(_pause)
 	masthead.add_child(save_now_button)
-	status_label = _label("", 19)
+	status_label = _label("", 17)
 	header_content.add_child(status_label)
 	notice_label = _label("", 17)
 	notice_label.add_theme_color_override("font_color", Color("#ffe39a"))
@@ -171,13 +176,10 @@ func _build_interface() -> void:
 	var prep_heading := _label("備貨與定價", 25)
 	prep_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	prep_top.add_child(prep_heading)
-	upgrades_owned_label = _label("", 14)
-	upgrades_owned_label.custom_minimum_size.x = 410
-	upgrades_owned_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	upgrades_owned_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	upgrades_owned_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	upgrades_owned_label.add_theme_color_override("font_color", Color("#c6b8cd"))
-	prep_top.add_child(upgrades_owned_label)
+	upgrades_owned_button = _button("已升級")
+	upgrades_owned_button.custom_minimum_size = Vector2(144, 31)
+	upgrades_owned_button.pressed.connect(_show_screen.bind("owned_upgrades"))
+	prep_top.add_child(upgrades_owned_button)
 	var outlook := HBoxContainer.new()
 	outlook.add_theme_constant_override("separation", 12)
 	prep_content.add_child(outlook)
@@ -191,7 +193,16 @@ func _build_interface() -> void:
 	outlook.add_child(budget_label)
 	prep_mission_label = _label("", 15)
 	prep_mission_label.add_theme_color_override("font_color", Color("#9ae2c8"))
-	prep_content.add_child(prep_mission_label)
+	var planning := HBoxContainer.new()
+	planning.add_theme_constant_override("separation", 12)
+	prep_content.add_child(planning)
+	prep_mission_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	planning.add_child(prep_mission_label)
+	popular_label = _label("", 14)
+	popular_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	popular_label.add_theme_color_override("font_color", Color("#ffbd86"))
+	popular_label.tooltip_text = "按今晚事件、客群、套餐和目前售價估算；實際客人會隨機出現。"
+	planning.add_child(popular_label)
 	var prep_scroll := ScrollContainer.new()
 	prep_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	prep_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -267,9 +278,17 @@ func _build_interface() -> void:
 	next_button = _button("選擇升級")
 	next_button.pressed.connect(_show_upgrades)
 	summary_content.add_child(next_button)
-	restart_button = _button("重新開始七晚挑戰")
-	restart_button.pressed.connect(_restart)
-	summary_content.add_child(restart_button)
+	var result_actions := HBoxContainer.new()
+	result_actions.add_theme_constant_override("separation", 12)
+	summary_content.add_child(result_actions)
+	summary_menu_button = _button("回主選單")
+	summary_menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary_menu_button.pressed.connect(_save_and_menu)
+	result_actions.add_child(summary_menu_button)
+	restart_button = _button("再玩一次")
+	restart_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	restart_button.pressed.connect(_replay)
+	result_actions.add_child(restart_button)
 	upgrade_panel = _panel(page, Color("#34263d"))
 	upgrade_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var upgrade_content := _column(upgrade_panel)
@@ -334,7 +353,10 @@ func _panel(parent: Control, color: Color) -> PanelContainer:
 
 
 func _refresh() -> void:
-	status_label.text = "第 %d／%d 晚｜現金 %d 元／目標 %d 元｜庫存 %d／%d 份｜%s" % [game.night, game.config["total_nights"], game.cash, game.config["target_cash"], game.total_stock(), game.storage_capacity(), _phase_name()]
+	var rent_text := "結算另扣攤位費 %d 元｜目前扣租後 %d 元" % [game.config["night_rent"], game.cash_after_rent()]
+	if game.phase not in ["prep", "business"]:
+		rent_text = "扣租後結餘 %d 元" % game.cash
+	status_label.text = "第 %d／%d 晚｜%s｜現金 %d 元｜%s｜目標 %d 元｜庫存 %d／%d" % [game.night, game.config["total_nights"], _phase_name(), game.cash, rent_text, game.config["target_cash"], game.total_stock(), game.storage_capacity()]
 	notice_label.text = game.notice
 	prep_panel.visible = game.phase == "prep"
 	_apply_prep_layout(game.phase == "prep" and screen == "play")
@@ -382,8 +404,8 @@ func _refresh_prep() -> void:
 		var forecast: Vector2i = game.budget_forecast()
 		budget_label.text = "一般客人常見預算 %d–%d 元" % [forecast.x, forecast.y]
 		budget_label.tooltip_text = "一般客人約中間八成；特殊客人、熟客和套餐另計。"
-	upgrades_owned_label.text = "已獲升級：" + ("、".join(PackedStringArray(game.owned_upgrades)) if not game.owned_upgrades.is_empty() else "尚無")
-	upgrades_owned_label.tooltip_text = upgrades_owned_label.text
+	upgrades_owned_button.text = "已升級（%d）" % game.owned_upgrades.size()
+	_refresh_popular()
 	prep_feedback_label.text = "" if game.notice.begins_with("第 %d 晚事件" % game.night) else game.notice
 	prep_mission_label.text = game.mission_text()
 	# The same cards survive rapid clicks. A new run or a product unlock can change the catalog.
@@ -397,11 +419,30 @@ func _refresh_prep() -> void:
 		card.buy_five.pressed.connect(_buy.bind(index, 5))
 		card.lower.pressed.connect(_price.bind(index, -5))
 		card.raise.pressed.connect(_price.bind(index, 5))
+		card.refund_button.pressed.connect(_refund.bind(index))
 		prep_list.add_child(card)
 		prep_cards.append(card)
 	var free_space: int = game.storage_capacity() - game.total_stock()
 	for index in game.products.size():
-		prep_cards[index].update(game.products[index], game.current_cost(index), game.service_seconds(index), game.cash, free_space)
+		prep_cards[index].update(game.products[index], game.current_cost(index), game.service_seconds(index), game.cash, free_space, game.prep_receipts.get(game.products[index]["id"], {}))
+
+
+func _refresh_popular() -> void:
+	var parts := PackedStringArray([str(game.night), str(game.event), str(game.modifiers), str(game.owned_investments)])
+	for product in game.products:
+		parts.append("%s:%d" % [product["id"], product["price"]])
+	var key := "|".join(parts)
+	if market_cache_key == key:
+		return
+	market_cache_key = key
+	var scores: Dictionary = game.demand_forecast()
+	var ranked: Array = game.products.duplicate()
+	ranked.sort_custom(func(a, b): return scores[a["id"]] > scores[b["id"]])
+	var names := PackedStringArray()
+	for product in ranked:
+		if scores[product["id"]] > 0.0 and names.size() < 3:
+			names.append(product["name"])
+	popular_label.text = "今晚熱門估計｜" + ("、".join(names) if not names.is_empty() else "目前售價偏高")
 
 
 func _refresh_business() -> void:
@@ -493,6 +534,7 @@ func _refresh_summary() -> void:
 	)
 	next_button.visible = game.phase == "summary"
 	restart_button.visible = game.phase == "victory" or game.phase == "defeat"
+	summary_menu_button.visible = restart_button.visible
 
 
 func _refresh_upgrades() -> void:
@@ -508,7 +550,24 @@ func _refresh_upgrades() -> void:
 
 
 func _buy(index: int, count: int) -> void:
+	if game.needs_purchase_confirmation(index, count):
+		pending_purchase = Vector2i(index, count)
+		_show_screen("confirm_buy")
+		return
 	game.buy(index, count)
+
+
+func _confirm_purchase() -> void:
+	if screen != "confirm_buy":
+		return
+	var purchase := pending_purchase
+	pending_purchase = Vector2i(-1, 0)
+	_show_screen("play")
+	game.buy(purchase.x, purchase.y)
+
+
+func _refund(index: int) -> void:
+	game.refund(index)
 
 
 func _price(index: int, amount: int) -> void:
@@ -543,9 +602,12 @@ func _choose_upgrade(upgrade_id: String) -> void:
 	game.choose_upgrade(upgrade_id)
 
 
-func _restart() -> void:
+func _replay() -> void:
 	_save()
-	_show_screen("menu")
+	if save_failed:
+		notice_label.text = "存檔失敗，請先確認存檔資料夾可寫入。"
+		return
+	_show_screen("confirm_replay")
 
 
 func _art(id: String) -> Texture2D:
@@ -599,7 +661,7 @@ func _on_victory() -> void:
 
 func _business_feedback_origin() -> Vector2:
 	var bounds := business_heading.get_global_rect()
-	return Vector2(bounds.end.x - 390.0, bounds.get_center().y + 8.0)
+	return Vector2(bounds.end.x - 390.0, maxf(bounds.get_center().y + 8.0, business_panel.get_global_rect().position.y + 62.0))
 
 
 func _new_game() -> void:
@@ -644,6 +706,30 @@ func _show_screen(destination: String) -> void:
 			shell_list.add_child(_label("確認後立即結算，並扣 %d 元攤位費。若現金不足，會扣至 0 元。營業倒數目前已暫停。" % game.config["night_rent"], 19))
 			_shell_button("繼續營業", _show_screen.bind("play"))
 			_shell_button("確認打烊並結算", _confirm_finish_night)
+		"owned_upgrades":
+			shell_list.add_child(_label("已升級", 32))
+			var scroll := ScrollContainer.new()
+			scroll.custom_minimum_size.y = 360
+			scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+			shell_list.add_child(scroll)
+			var names := _column(scroll)
+			names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			for index in game.owned_upgrades.size():
+				names.add_child(_label("%d　%s" % [index + 1, game.owned_upgrades[index]], 20))
+			if game.owned_upgrades.is_empty():
+				names.add_child(_label("尚未取得升級。", 20))
+			_shell_button("返回備貨", _show_screen.bind("play"))
+		"confirm_buy":
+			var cost: int = game.current_cost(pending_purchase.x) * pending_purchase.y
+			shell_list.add_child(_label("進貨後現金偏低", 32))
+			shell_list.add_child(_label("購入 %s %d 份將花費 %d 元，剩下 %d 元，低於本晚攤位費 %d 元。開店前可全額退回今晚進貨。" % [game.products[pending_purchase.x]["name"], pending_purchase.y, cost, game.cash - cost, game.config["night_rent"]], 19))
+			_shell_button("返回備貨", _show_screen.bind("play"))
+			_shell_button("確認進貨", _confirm_purchase)
+		"confirm_replay":
+			shell_list.add_child(_label("再玩一次？", 32))
+			shell_list.add_child(_label("將重新開始第 1 晚，這一局的進度會被替換，最高收入和成就會保留。", 19))
+			_shell_button("確認再玩一次", _new_game)
+			_shell_button("返回結果", _show_screen.bind("play"))
 		"confirm":
 			shell_list.add_child(_label("開始新的七晚挑戰？", 28))
 			shell_list.add_child(_label("新挑戰會覆蓋目前的遊戲進度，歷史最高收入與成就會保留。", 19))
@@ -684,7 +770,11 @@ func _build_pause() -> void:
 func _save_and_menu() -> void:
 	_save()
 	if save_failed:
-		shell_list.add_child(_label("存檔失敗，請檢查資料夾是否可寫入。", 19))
+		var warning := "存檔失敗，請檢查資料夾是否可寫入。"
+		if screen == "play":
+			notice_label.text = warning
+		else:
+			shell_list.add_child(_label(warning, 19))
 		return
 	_show_screen("menu")
 
