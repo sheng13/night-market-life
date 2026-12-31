@@ -1,0 +1,7 @@
+{
+  "customers": [
+    {"name": "學生", "budget_min": 30, "budget_max": 50, "patience_min": 11, "patience_max": 16},
+    {"name": "上班族", "budget_min": 45, "budget_max": 75, "patience_min": 8, "patience_max": 13},
+    {"name": "旅客", "budget_min": 40, "budget_max": 65, "patience_min": 13, "patience_max": 19}
+  ]
+}

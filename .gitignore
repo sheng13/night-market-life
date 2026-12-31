@@ -1,0 +1,5 @@
+.godot/
+.import/
+*.pck
+*.x86_64
+night_market.stage*

@@ -1,0 +1,7 @@
+{
+  "events": [
+    {"id": "rain", "name": "下雨", "description": "客流減少。"},
+    {"id": "blackout", "name": "停電", "description": "營業暫停。"},
+    {"id": "influencer", "name": "網紅來訪", "description": "客流增加。"}
+  ]
+}

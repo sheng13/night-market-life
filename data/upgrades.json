@@ -1,0 +1,7 @@
+{
+  "upgrades": [
+    {"id": "sign", "name": "亮眼招牌", "description": "吸引更多客人。"},
+    {"id": "grill", "name": "快速烤爐", "description": "縮短出餐時間。"},
+    {"id": "storage", "name": "保鮮箱", "description": "增加庫存容量。"}
+  ]
+}

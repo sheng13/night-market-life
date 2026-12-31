@@ -1,0 +1,6 @@
+{
+  "products": [
+    {"id": "sausage", "name": "烤香腸", "cost": 20, "default_price": 35, "color": "#ed8b62"},
+    {"id": "tea", "name": "珍珠奶茶", "cost": 25, "default_price": 45, "color": "#b993df"}
+  ]
+}
