@@ -44,15 +44,48 @@ func _init(save_path: String = DEFAULT_PATH) -> void:
 	path = save_path
 	var primary := _open_existing(path)
 	if not primary.is_empty():
-		_use_save(primary)
-		return
+		_merge_profile(primary["profile"])
+		if _has_game_progress(primary):
+			saved_run = primary["run"]
+			return
 	if path != DEFAULT_PATH:
 		return
 	var legacy := _open_existing(LEGACY_PATH)
-	if not legacy.is_empty():
-		_use_save(legacy)
-		if not recovery_messages.is_empty():
-			recovery_messages.append("已退回讀取第三階段存檔。")
+	if legacy.is_empty():
+		return
+	_merge_profile(legacy["profile"])
+	if not _has_game_progress(legacy):
+		return
+	if not primary.is_empty():
+		var backup := _backup_profile_only(path)
+		if backup.is_empty():
+			recovery_messages.append("第四階段只有紀錄；原檔仍在，備份成功前不會覆寫。")
+		else:
+			recovery_messages.append("第四階段只有紀錄，原檔已備份為 %s。" % backup.get_file())
+	saved_run = legacy["run"]
+	recovery_messages.append("已退回讀取第三階段存檔。")
+
+
+func _has_game_progress(data: Dictionary) -> bool:
+	# _read_save has already checked the full snapshot. A saved first night and
+	# an explicit victory or defeat both count; a profile-only file does not.
+	return not data.get("run", {}).is_empty()
+
+
+func _backup_profile_only(source: String) -> String:
+	var digest := FileAccess.get_sha256(source)
+	if digest.is_empty():
+		return ""
+	var destination := source + ".profile-only-" + digest.left(12)
+	if FileAccess.file_exists(destination):
+		if FileAccess.get_sha256(destination) == digest:
+			return destination
+		destination = _unused_path(destination)
+	elif DirAccess.dir_exists_absolute(destination):
+		destination = _unused_path(destination)
+	if DirAccess.copy_absolute(source, destination) != OK or FileAccess.get_sha256(destination) != digest:
+		return ""
+	return destination
 
 
 func _open_existing(source: String) -> Dictionary:
@@ -166,11 +199,20 @@ func _is_number(value: Variant) -> bool:
 	return (value is float and is_finite(value)) or value is int
 
 
-func _use_save(data: Dictionary) -> void:
-	for key in profile:
-		if data["profile"].has(key) and typeof(data["profile"][key]) == typeof(profile[key]):
-			profile[key] = data["profile"][key]
-	saved_run = data["run"]
+func _merge_profile(incoming: Dictionary) -> void:
+	var income: Variant = incoming.get("best_income")
+	if income is int:
+		profile["best_income"] = maxi(int(profile["best_income"]), income)
+	for key in ["achievements", "special_served"]:
+		var items: Variant = incoming.get(key)
+		if items is Array:
+			for item in items:
+				if item is String and item not in profile[key]:
+					profile[key].append(item)
+	if incoming.get("tutorial_done") == true:
+		profile["tutorial_done"] = true
+	if profile["special_served"].size() >= 3:
+		_unlock("all_special")
 
 
 func restore(game: RefCounted) -> void:
@@ -234,9 +276,14 @@ func write(game: RefCounted) -> bool:
 	file.close()
 	if not wrote or _read_save(temp) != payload:
 		return false
-	# The official file may have changed since launch. Preserve unreadable bytes before replacing it.
-	if FileAccess.file_exists(path) and _read_save(path).is_empty() and not _preserve_unreadable(path):
-		return false
+	# Preserve the old bytes before replacing a corrupt or profile-only save.
+	if FileAccess.file_exists(path):
+		var existing := _read_save(path)
+		if existing.is_empty():
+			if not _preserve_unreadable(path):
+				return false
+		elif not _has_game_progress(existing) and _backup_profile_only(path).is_empty():
+			return false
 	if DirAccess.rename_absolute(temp, path) != OK:
 		return false
 	saved_run = run.duplicate(true)
