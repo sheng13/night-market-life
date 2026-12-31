@@ -93,12 +93,12 @@ func _process(delta: float) -> void:
 			redraw_clock = 0.0
 			_refresh_business()
 	save_clock += delta
-	if save_dirty and save_clock >= 1.0:
+	if screen == "play" and save_dirty and save_clock >= 1.0:
 		_save()
 
 
 func _save() -> void:
-	if not save_dirty:
+	if screen == "tutorial" or not save_dirty:
 		return
 	save_clock = 0.0
 	save_failed = not saves.write(game)
@@ -118,6 +118,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			"pause", "invest": _show_screen("play")
 			"tutorial": _close_tutorial()
 			"confirm": _show_screen("menu")
+			"confirm_close": _show_screen("play")
 		get_viewport().set_input_as_handled()
 
 
@@ -523,7 +524,15 @@ func _serve(customer_id: int) -> void:
 
 
 func _finish_night() -> void:
+	if screen == "play" and game.phase == "business":
+		_show_screen("confirm_close")
+
+
+func _confirm_finish_night() -> void:
+	if screen != "confirm_close" or game.phase != "business":
+		return
 	game.finish_night()
+	_show_screen("play")
 
 
 func _show_upgrades() -> void:
@@ -604,7 +613,7 @@ func _continue_game() -> void:
 	game = GameState.new()
 	saves.restore(game)
 	_connect_game()
-	save_dirty = true
+	save_dirty = false
 	_show_screen("play")
 
 
@@ -630,6 +639,11 @@ func _show_screen(destination: String) -> void:
 		"tutorial": _build_tutorial()
 		"invest": _build_investments()
 		"records": _build_records()
+		"confirm_close":
+			shell_list.add_child(_label("要提早打烊嗎？", 32))
+			shell_list.add_child(_label("確認後立即結算，並扣 %d 元攤位費。若現金不足，會扣至 0 元。營業倒數目前已暫停。" % game.config["night_rent"], 19))
+			_shell_button("繼續營業", _show_screen.bind("play"))
+			_shell_button("確認打烊並結算", _confirm_finish_night)
 		"confirm":
 			shell_list.add_child(_label("開始新的七晚挑戰？", 28))
 			shell_list.add_child(_label("新挑戰會覆蓋目前的遊戲進度，歷史最高收入與成就會保留。", 19))
@@ -646,12 +660,12 @@ func _shell_button(text: String, action: Callable) -> Button:
 
 func _build_menu() -> void:
 	shell_list.add_child(_label("夜市人生", 46))
-	if saves.load_failed:
-		shell_list.add_child(_label("無法讀取上次的存檔。可以開始新遊戲。", 19))
+	for message in saves.recovery_messages:
+		shell_list.add_child(_label(message, 16))
 	if not saves.saved_run.is_empty():
 		var ended: bool = saves.saved_run["phase"] in ["victory", "defeat"]
 		_shell_button("查看上局結果" if ended else "繼續遊戲｜第 %d 晚" % saves.saved_run["night"], _continue_game)
-		_shell_button("新遊戲", _new_game if ended else _show_screen.bind("confirm"))
+		_shell_button("新遊戲", _show_screen.bind("confirm"))
 	else:
 		_shell_button("新遊戲", _new_game)
 	_shell_button("新手教學", _open_tutorial.bind("menu"))
@@ -694,12 +708,6 @@ func _build_tutorial() -> void:
 
 
 func _close_tutorial() -> void:
-	saves.profile["tutorial_done"] = true
-	if tutorial_return == "menu":
-		saves.write()
-	else:
-		save_dirty = true
-		_save()
 	_show_screen(tutorial_return)
 
 

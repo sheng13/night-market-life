@@ -43,7 +43,7 @@ func _init(product: Dictionary, texture: Texture2D) -> void:
 	var title := _text(str(product["name"]), 23, Color("#fff1de"))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(title)
-	details = _text("", 13, Color("#cbbdd0"))
+	details = _text("", 17, Color("#eee0ed"))
 	heading.add_child(details)
 	var figures := HBoxContainer.new()
 	figures.add_theme_constant_override("separation", 18)

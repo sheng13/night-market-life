@@ -22,48 +22,148 @@ const ACHIEVEMENTS := {
 	"win": "七晚達標",
 }
 
+const ARRAY_ITEMS := {
+	"customers": TYPE_DICTIONARY, "upgrade_choices": TYPE_DICTIONARY, "order_queue": TYPE_INT,
+	"owned_upgrades": TYPE_STRING, "owned_investments": TYPE_STRING, "special_served": TYPE_STRING,
+	"unlocked_products": TYPE_STRING,
+}
+const DICTIONARY_KEYS := ["inventory", "active_orders", "event", "modifiers", "regular_streaks", "mission", "night_sales"]
+const NUMBER_KEYS := ["elapsed", "spawn_clock"]
+const BOOLEAN_KEYS := ["won", "regular_visited"]
+const TEXT_KEYS := ["phase", "notice"]
+const PHASES := ["prep", "business", "summary", "upgrade", "victory", "defeat"]
+
 var path: String
 var profile := {"best_income": 0, "achievements": [], "special_served": [], "tutorial_done": false}
 var saved_run: Dictionary = {}
-var load_failed := false
+var recovery_messages := PackedStringArray()
 
 
 func _init(save_path: String = DEFAULT_PATH) -> void:
 	path = save_path
-	var source := path
-	if path == DEFAULT_PATH and not FileAccess.file_exists(path):
-		source = LEGACY_PATH
+	var primary := _open_existing(path)
+	if not primary.is_empty():
+		_use_save(primary)
+		return
+	if path != DEFAULT_PATH:
+		return
+	var legacy := _open_existing(LEGACY_PATH)
+	if not legacy.is_empty():
+		_use_save(legacy)
+		if not recovery_messages.is_empty():
+			recovery_messages.append("已退回讀取第三階段存檔。")
+
+
+func _open_existing(source: String) -> Dictionary:
 	if not FileAccess.file_exists(source):
-		return
+		return {}
+	var data := _read_save(source)
+	if data.is_empty():
+		_preserve_unreadable(source)
+	return data
+
+
+func _preserve_unreadable(source: String) -> bool:
+	var backup := _unused_path(source + ".unreadable")
+	if DirAccess.rename_absolute(source, backup) != OK:
+		recovery_messages.append("無法讀取或改名 %s，原檔已保留。" % source.get_file())
+		return false
+	recovery_messages.append("無法讀取 %s，已保留為 %s。" % [source.get_file(), backup.get_file()])
+	return true
+
+
+func _unused_path(prefix: String) -> String:
+	var base := "%s-%d" % [prefix, int(Time.get_unix_time_from_system())]
+	var candidate := base
+	var suffix := 1
+	while FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(candidate):
+		candidate = "%s-%d" % [base, suffix]
+		suffix += 1
+	return candidate
+
+
+func _read_save(source: String) -> Dictionary:
 	var file := FileAccess.open(source, FileAccess.READ)
-	if file == null or file.get_length() > 1000000:
-		load_failed = true
-		return
-	var data: Variant = file.get_var(false)
-	if not data is Dictionary or data.get("version") not in [1, VERSION] or not data.get("profile") is Dictionary or not data.get("run") is Dictionary:
-		load_failed = true
-		return
+	if file == null or file.get_length() < 8 or file.get_length() > 1000000:
+		return {}
+	var value: Variant = file.get_var(false)
+	if file.get_error() != OK or file.get_position() != file.get_length():
+		return {}
+	if not value is Dictionary or value.get("version") not in [1, VERSION]:
+		return {}
+	if not value.get("profile") is Dictionary or not value.get("run") is Dictionary:
+		return {}
+	var run: Dictionary = value["run"]
+	if not run.is_empty() and not _valid_run(run, int(value["version"])):
+		return {}
+	return value
+
+
+func _valid_run(run: Dictionary, version: int) -> bool:
+	var required := STATE_KEYS + ["rng_state", "inventory"]
+	if version == VERSION:
+		required += STAGE_FOUR_KEYS
+	for key in required:
+		if not run.has(key) or not _valid_field(key, run[key]):
+			return false
+	if run["phase"] not in PHASES or int(run["night"]) < 1 or int(run["night"]) > 7 or int(run["cash"]) < 0:
+		return false
+	for item in run["inventory"].values():
+		if not item is Dictionary or not item.get("stock") is int or not item.get("price") is int:
+			return false
+		if item["stock"] < 0 or item["price"] < 5:
+			return false
+	for customer in run["customers"]:
+		if not customer.get("id") is int or not customer.get("product_id") is String or not customer.get("name") is String:
+			return false
+		if not customer.get("budget") is int or not _is_number(customer.get("patience")):
+			return false
+	for order in run["active_orders"].values():
+		if not order is Dictionary or not _is_number(order.get("remaining")) or not _is_number(order.get("duration")):
+			return false
+		if not order.get("slot") is int or not order.get("product") is String or order["duration"] <= 0:
+			return false
+	return true
+
+
+func _valid_field(key: String, value: Variant) -> bool:
+	if ARRAY_ITEMS.has(key):
+		if not value is Array:
+			return false
+		for item in value:
+			if typeof(item) != int(ARRAY_ITEMS[key]):
+				return false
+		return true
+	if key in DICTIONARY_KEYS:
+		return value is Dictionary
+	if key in NUMBER_KEYS:
+		return _is_number(value)
+	if key in BOOLEAN_KEYS:
+		return value is bool
+	if key in TEXT_KEYS:
+		return value is String
+	return value is int
+
+
+func _is_number(value: Variant) -> bool:
+	return (value is float and is_finite(value)) or value is int
+
+
+func _use_save(data: Dictionary) -> void:
 	for key in profile:
 		if data["profile"].has(key) and typeof(data["profile"][key]) == typeof(profile[key]):
 			profile[key] = data["profile"][key]
-	var candidate: Dictionary = data["run"]
-	if not candidate.is_empty():
-		var required := STATE_KEYS + ["rng_state", "inventory"]
-		if data["version"] == VERSION:
-			required += STAGE_FOUR_KEYS
-		for key in required:
-			if not candidate.has(key):
-				load_failed = true
-				return
-		if not candidate["inventory"] is Dictionary or not candidate["phase"] in ["prep", "business", "summary", "upgrade", "victory", "defeat"]:
-			load_failed = true
-			return
-		saved_run = candidate
+	saved_run = data["run"]
 
 
 func restore(game: RefCounted) -> void:
 	for key in STATE_KEYS + STAGE_FOUR_KEYS:
-		if saved_run.has(key):
+		if not saved_run.has(key):
+			continue
+		if ARRAY_ITEMS.has(key):
+			var target: Array = game.get(key)
+			target.assign(saved_run[key])
+		else:
 			game.set(key, saved_run[key])
 	game.rng.state = int(saved_run["rng_state"])
 	if not saved_run.has("mission"):
@@ -99,25 +199,28 @@ func _unlock(id: String) -> void:
 		profile["achievements"].append(id)
 
 
-func write(game: RefCounted = null) -> bool:
-	var run: Dictionary = saved_run
-	if game != null:
-		observe(game)
-		run = {"rng_state": game.rng.state, "inventory": {}}
-		for key in STATE_KEYS + STAGE_FOUR_KEYS:
-			run[key] = game.get(key)
-		for product in game.products:
-			run["inventory"][product["id"]] = {"stock": product["stock"], "price": product["price"]}
-	var temp := path + ".writing"
+func write(game: RefCounted) -> bool:
+	observe(game)
+	var run := {"rng_state": game.rng.state, "inventory": {}}
+	for key in STATE_KEYS + STAGE_FOUR_KEYS:
+		run[key] = game.get(key)
+	for product in game.products:
+		run["inventory"][product["id"]] = {"stock": product["stock"], "price": product["price"]}
+	var payload := {"version": VERSION, "profile": profile, "run": run}
+	var temp := _unused_path(path + ".writing")
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_var({"version": VERSION, "profile": profile, "run": run})
+	file.store_var(payload)
 	file.flush()
 	var wrote := file.get_error() == OK
 	file.close()
-	if not wrote or DirAccess.rename_absolute(temp, path) != OK:
+	if not wrote or _read_save(temp) != payload:
+		return false
+	# The official file may have changed since launch. Preserve unreadable bytes before replacing it.
+	if FileAccess.file_exists(path) and _read_save(path).is_empty() and not _preserve_unreadable(path):
+		return false
+	if DirAccess.rename_absolute(temp, path) != OK:
 		return false
 	saved_run = run.duplicate(true)
-	load_failed = false
 	return true
